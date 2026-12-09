@@ -53,6 +53,7 @@ PROC_LOCK = asyncio.Lock()     # ملف واحد بيتعالج في الوقت 
 # ---------- خيارات الضبط ----------
 # الاسم ، preset ، crf ، أقصى ارتفاع (None = زي الأصل)
 SPEEDS = {
+    "mini": ("📱 أسرع حاجة (480p)", "ultrafast", 30, 480),
     "turbo": ("⚡ سريع جداً (720p)", "ultrafast", 29, 720),
     "fast": ("🚀 سريع (جودة الأصل)", "ultrafast", 27, None),
     "quality": ("🎞️ جودة أعلى", "veryfast", 23, None),
