@@ -5,6 +5,7 @@ import time
 import uuid
 import html
 import shutil
+import base64
 import struct
 import asyncio
 import tempfile
@@ -35,6 +36,13 @@ BROWSER_UA = (
 SSL_CTX = ssl._create_unverified_context()  # بعض المواقع شهادتها ناقصة
 # مواقع الرابط المباشر بتاعها بيرجّع 403 من غير Referer معين (الاختبار بتاعك: 403 -> 206).
 # لو لقيت موقع تاني بيدّي 403، ضيف سطر جديد هنا: "دومين_الرابط": "صفحة_التحميل"
+VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".flv", ".wmv", ".mpg", ".mpeg", ".3gp")
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
+FILE_EXTS = IMAGE_EXTS + (
+    ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".pdf", ".apk", ".exe", ".msi", ".iso", ".dmg",
+    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".epub", ".srt", ".ass", ".vtt",
+    ".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus", ".aac",
+)
 KNOWN_REFERERS = {
     "cdn-video.xyz": "https://down.vidtube.one/",
 }
@@ -141,14 +149,14 @@ def header(title, label=None):
     return text + f"{SEP}\n\n"
 
 
-def download_text(title, done, total, speed):
+def download_text(title, done, total, speed, kind="فيديو"):
     p = (done / total * 100) if total else 0
     speed_txt = f"{human_size(speed)}/s" if speed else "..."
     eta = (total - done) / speed if (total and speed and total > done) else None
     eta_txt = human_time(eta) if eta is not None else "..."
     return (
         header(title)
-        + "📥 <b>جاري تحميل فيديو...</b>\n"
+        + f"📥 <b>جاري تحميل {kind}...</b>\n"
         + "🚀 <i>نمط الصاروخ</i>\n\n"
         + f"{rocket_bar(p)}  <b>{p:.1f}%</b>\n"
         + f"📊 الحجم: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
@@ -157,13 +165,13 @@ def download_text(title, done, total, speed):
     )
 
 
-def upload_text(title, done, total, speed, eta):
+def upload_text(title, done, total, speed, eta, kind="فيديو"):
     p = (done / total * 100) if total else 0
     speed_txt = f"{human_size(speed)}/s" if speed else "..."
     eta_txt = human_time(eta) if eta is not None else "..."
     return (
         header(title)
-        + "📤 <b>جاري رفع فيديو إلى تيليجرام...</b>\n\n"
+        + f"📤 <b>جاري رفع {kind} إلى تيليجرام...</b>\n\n"
         + f"{upload_bar(p)}  <b>{p:.0f}%</b>\n"
         + f"💾 المرفوع: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
         + f"🚀 السرعة: {ltr(speed_txt)}\n"
@@ -346,7 +354,98 @@ def direct_info(url, referer=None):
         return {"title": name, "size": size, "direct": True, "referer": referer}
 
 
+def _host(url):
+    try:
+        return urllib.parse.urlparse(url).netloc.lower().split(":")[0]
+    except Exception:
+        return ""
+
+
+def _host_is(host, *domains):
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def fetch_html(url):
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
+    with urllib.request.urlopen(req, timeout=20, context=SSL_CTX) as r:
+        return r.read(2_000_000).decode("utf-8", "ignore")
+
+
+def has_file_ext(url):
+    try:
+        return os.path.splitext(urllib.parse.urlparse(url).path.lower())[1] in FILE_EXTS
+    except Exception:
+        return False
+
+
+def resolve_file_host(url):
+    """بيحوّل روابط Dropbox / Google Drive / OneDrive / MediaFire / Pixeldrain لرابط تحميل مباشر.
+    بيرجّع (الرابط المباشر، referer) أو None لو الرابط مش من الأنواع دي."""
+    host = _host(url)
+    p = urllib.parse.urlparse(url)
+
+    if _host_is(host, "mega.nz", "mega.co.nz", "mega.io"):
+        raise RuntimeError("MEGA مش مدعوم لسه.")
+
+    if _host_is(host, "dropbox.com", "dropboxusercontent.com"):
+        q = dict(urllib.parse.parse_qsl(p.query, keep_blank_values=True))
+        q["dl"] = "1"
+        q.pop("raw", None)
+        return urllib.parse.urlunparse(p._replace(query=urllib.parse.urlencode(q))), None
+
+    if _host_is(host, "drive.google.com"):
+        m = re.search(r"/file/d/([-\w]{20,})", p.path) or re.search(r"[?&]id=([-\w]{20,})", url)
+        if not m:
+            if "/folders/" in p.path:
+                raise RuntimeError("روابط المجلدات مش مدعومة، ابعت رابط ملف واحد.")
+            raise RuntimeError("مش قادر أقرا رابط Google Drive ده.")
+        return f"https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t", None
+
+    if _host_is(host, "1drv.ms", "onedrive.live.com"):
+        enc = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+        return f"https://api.onedrive.com/v1.0/shares/u!{enc}/root/content", None
+    if _host_is(host, "sharepoint.com"):
+        q = dict(urllib.parse.parse_qsl(p.query, keep_blank_values=True))
+        q["download"] = "1"
+        return urllib.parse.urlunparse(p._replace(query=urllib.parse.urlencode(q))), None
+
+    if _host_is(host, "pixeldrain.com", "pixeldrain.net", "pixeldra.in"):
+        m = re.search(r"/(?:u|file)/([A-Za-z0-9]+)", p.path)
+        if not m:
+            raise RuntimeError("ابعت رابط ملف واحد من Pixeldrain (الشكل: pixeldrain.com/u/...).")
+        return f"https://pixeldrain.com/api/file/{m.group(1)}?download", None
+
+    if _host_is(host, "mediafire.com"):
+        page = fetch_html(url)
+        m = re.search(r'href="(https?://download[^"]*mediafire\.com/[^"]+)"', page) or re.search(
+            r"(https?://download\d*\.mediafire\.com/[^\s\"'<>]+)", page
+        )
+        if not m:
+            raise RuntimeError("ماقدرتش ألاقي رابط التحميل في صفحة MediaFire (الملف ممكن يكون اتمسح).")
+        return html.unescape(m.group(1)), None
+
+    return None
+
+
 def fetch_info(url):
+    resolved = resolve_file_host(url)
+    if resolved:
+        direct_url, ref = resolved
+        info = direct_info(direct_url, ref)
+        if not info:
+            raise RuntimeError(
+                "الرابط ده مش بيدّي ملف مباشر (ممكن يكون خاص، أو محتاج تسجيل دخول، أو وصل لحد التحميل)."
+            )
+        info["download_url"] = direct_url
+        return info
+    if has_file_ext(url):
+        try:
+            info = direct_info(url, known_referer(url))
+        except Exception:
+            info = None
+        if info:
+            return info
+
     # موقع معروف إنه بيحتاج Referer: نجرّبه الأول على طول
     ref = known_referer(url)
     if ref:
@@ -523,7 +622,7 @@ async def monitor_download(msg, job, tmp_dir, kb):
         total = job["size"]
         if total and done > total:
             done = total
-        await safe_edit(msg, download_text(title, done, total, speed), kb)
+        await safe_edit(msg, download_text(title, done, total, speed, job.get("kind_ar", "فيديو")), kb)
 
 
 # ============================== ffprobe / ffmpeg ==============================
@@ -566,7 +665,16 @@ def make_thumb(path, duration, out_path):
 
 
 # ============================== Dailymotion / VK (اختيار الجودات) ==============================
-QUALITY_SITES = ("dailymotion.com", "dai.ly", "vk.com", "vk.ru", "vkvideo.ru")
+QUALITY_SITES = (
+    # فيديو
+    "youtube.com", "youtu.be", "ok.ru", "streamable.com", "twitch.tv", "dailymotion.com", "dai.ly",
+    # تواصل اجتماعي
+    "9gag.com", "bsky.app", "facebook.com", "fb.watch", "fb.com", "imgur.com", "instagram.com",
+    "pinterest.com", "pin.it", "snapchat.com", "tiktok.com", "vk.com", "vk.ru", "vkvideo.ru",
+    "x.com", "twitter.com",
+    # موسيقى
+    "bandcamp.com", "soundcloud.com",
+)
 
 
 def is_quality_site(url):
@@ -578,12 +686,16 @@ def is_quality_site(url):
 
 
 def quality_opts():
-    return {
+    opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "nocheckcertificate": True,
     }
+    # يوتيوب محتاج Node.js عشان yt-dlp يفك التشفير (لو متنزّل على الجهاز)
+    if shutil.which("node"):
+        opts["js_runtimes"] = {"node": {}}
+    return opts
 
 
 def fetch_info_q(url):
@@ -688,9 +800,6 @@ def build_options(info):
             fmt = f["format_id"]
         options.append({"kind": "video", "label": f"{q}p", "fmt": fmt, "size": size})
 
-    # لو مفيش جودات واضحة (بعض المنصات) نعرض خيار واحد "الأفضل"
-    if not options and formats:
-        options.append({"kind": "video", "label": "الأفضل", "fmt": "bv*+ba/b", "size": info.get("filesize") or info.get("filesize_approx")})
 
     # الصوت: أعلى جودة، وسط، أقل جودة (بحد أقصى 3)
     by_abr = {}
@@ -711,6 +820,9 @@ def build_options(info):
         options.append(
             {"kind": "audio", "label": f"{key} kbps", "fmt": f["format_id"], "size": size, "abr": key}
         )
+    # لو مفيش جودات واضحة (بعض المنصات) نعرض خيار واحد "الأفضل"
+    if not options and formats:
+        options.append({"kind": "video", "label": "الأفضل", "fmt": "bv*+ba/b", "size": info.get("filesize") or info.get("filesize_approx")})
     return options
 
 
@@ -1029,11 +1141,13 @@ WELCOME_TEXT = """👋 مرحباً ({name})
 
 🌐 مواقع افلام او مسلسلات
 
+🌐 المنصات التنزيل سوشيال ميديال
+
 ⛓️‍💥 الروابط مباشره التحميل
 
 🚀 تنزيل و رفع  الفيديو على البوت
 
-🌐 متاح تنزيل من VK Video / Dailymotion و الجودات تختار منها
+🌐 متاح تنزيل الجودات متعدد فديو او موسيقي
 
 📥 تنزيل الحجم لحد 2 جيجا
 
@@ -1042,6 +1156,58 @@ WELCOME_TEXT = """👋 مرحباً ({name})
 ⛓️‍💥 يلا ابعت الرابط التنزيل  🚀
 
 ✅ المطور : http://t.me/Ahmed536Elsaka"""
+
+# المواقع المدعومة (الاسم في الزرار ، الاسم في العنوان ، المواقع)
+SITE_CATEGORIES = {
+    "video": ("الفيديو 🎬", "🎬 الفيديو", ["OK.ru", "Streamable", "Twitch", "YouTube"]),
+    "social": ("التواصل الاجتماعي 📱", "📱 التواصل الاجتماعي",
+               ["9GAG", "Bluesky", "Facebook", "Imgur", "Instagram", "Pinterest", "Snapchat", "TikTok", "VK", "X"]),
+    "files": ("الملفات والتخزين ☁️", "☁️ الملفات والتخزين",
+              ["Direct file link", "Dropbox", "Google Drive", "MediaFire", "MEGA (قريباً)", "OneDrive", "Pixeldrain"]),
+    "music": ("الموسيقى 🎵", "🎵 الموسيقى", ["Bandcamp", "SoundCloud"]),
+}
+SITES_MENU_TEXT = (
+    "🌐 <b>المواقع المدعومة</b>\n"
+    "أرسل الرابط كما هو، ولا تحتاج أي أمر.\n"
+    "اختر قسماً:"
+)
+
+
+def welcome_rows():
+    return [[btn("🌐 المواقع المدعومة", "sites:menu", "primary")]]
+
+
+def sites_menu_rows():
+    return [
+        [btn(SITE_CATEGORIES["video"][0], "sites:cat:video", "primary"),
+         btn(SITE_CATEGORIES["social"][0], "sites:cat:social", "primary")],
+        [btn(SITE_CATEGORIES["files"][0], "sites:cat:files", "primary"),
+         btn(SITE_CATEGORIES["music"][0], "sites:cat:music", "primary")],
+        [btn("رجوع ◀️", "sites:home", "danger")],
+    ]
+
+
+def sites_category_text(key):
+    _, title, names = SITE_CATEGORIES[key]
+    lines = "\n".join(f"• {html.escape(n)}" for n in names)
+    return f"<b>{title}</b>\n{SEP}\n\n{lines}\n\nأرسل الرابط كما هو."
+
+
+@app.on_callback_query(filters.regex(r"^sites:"))
+async def on_sites(client, cq):
+    parts = cq.data.split(":")
+    action = parts[1]
+    msg = cq.message
+    if action == "home":
+        name = html.escape(cq.from_user.first_name or "")
+        await edit_with_buttons(msg, WELCOME_TEXT.replace("{name}", name), welcome_rows())
+    elif action == "menu":
+        await edit_with_buttons(msg, SITES_MENU_TEXT, sites_menu_rows())
+    elif action == "cat" and len(parts) == 3 and parts[2] in SITE_CATEGORIES:
+        await edit_with_buttons(
+            msg, sites_category_text(parts[2]), [[btn("رجوع ◀️", "sites:menu", "danger")]]
+        )
+    await cq.answer()
 
 
 @app.on_message(filters.command("start") & filters.private)
@@ -1053,11 +1219,12 @@ async def start(client, message):
         "text": text,
         "parse_mode": "HTML",
         "link_preview_options": {"is_disabled": True},   # من غير كارت معاينة للرابط
+        "reply_markup": {"inline_keyboard": welcome_rows()},
     }
     try:
         await asyncio.to_thread(tg_api, "sendMessage", payload)
     except Exception:
-        await message.reply_text(text)
+        await message.reply_text(text, reply_markup=plain_markup(welcome_rows()))
 
 
 @app.on_message(filters.text & filters.private & ~filters.command(["start"]))
@@ -1088,9 +1255,14 @@ async def on_link(client, message):
         )
         return
 
+    ext = os.path.splitext(info["title"])[1].lower()
+    is_file = bool(info.get("direct")) and ext not in VIDEO_EXTS   # ملف عادي (zip / pdf / صورة ...)
+    is_image = is_file and ext in IMAGE_EXTS
+    kind_ar = "الصورة" if is_image else ("الملف" if is_file else "فيديو")
+
     job_id = uuid.uuid4().hex[:10]
     JOBS[job_id] = {
-        "url": url,
+        "url": info.get("download_url") or url,
         "title": info["title"],
         "size": size,
         "user_id": message.from_user.id,
@@ -1098,21 +1270,35 @@ async def on_link(client, message):
         "started": False,
         "direct": info.get("direct", False),
         "referer": info.get("referer"),
+        "is_file": is_file,
+        "is_image": is_image,
+        "kind_ar": kind_ar,
     }
 
+    if is_file:
+        icon = "🖼️" if is_image else "📄"
+        label = ("🖼️ تحميل الصورة" if is_image else "📥 تحميل الملف") + f" ({ltr(human_size(size))})"
+        text = (
+            f"{icon} <b>الملف:</b> {html.escape(info['title'])}\n"
+            f"{SEP}\n\n"
+            f"📊 <b>الحجم الكلي:</b> {ltr(human_size(size))}\n"
+            f"🧩 <b>النوع:</b> {ltr(ext.lstrip('.').upper() or 'غير معروف')}\n"
+            "👇 <b>اضغط لبدء التنزيل:</b>"
+        )
+    else:
+        label = f"🎬 تحميل الفيديو ({ltr(human_size(size))})"
+        text = (
+            f"🎬 <b>الملف:</b> {html.escape(info['title'])}\n"
+            f"{SEP}\n\n"
+            f"📊 <b>الحجم الكلي:</b> {ltr(human_size(size))}\n"
+            f"⚙️ <b>الجودة:</b> {ltr(quality_text(info, info['title']))}\n"
+            "👇 <b>اختر الصيغة لبدء التنزيل:</b>"
+        )
     kb = [
-        [btn(f"🎬 تحميل الفيديو ({ltr(human_size(size))})", f"dl:{job_id}", "primary")],
+        [btn(label, f"dl:{job_id}", "primary")],
         [btn("❌ إلغاء", f"cancel:{job_id}", "danger")],
     ]
-    await edit_with_buttons(
-        status,
-        f"🎬 <b>الملف:</b> {html.escape(info['title'])}\n"
-        f"{SEP}\n\n"
-        f"📊 <b>الحجم الكلي:</b> {ltr(human_size(size))}\n"
-        f"⚙️ <b>الجودة:</b> {ltr(quality_text(info, info['title']))}\n"
-        "👇 <b>اختر الصيغة لبدء التنزيل:</b>",
-        kb,
-    )
+    await edit_with_buttons(status, text, kb)
 
 
 @app.on_callback_query(filters.regex(r"^(dl|cancel):"))
@@ -1148,10 +1334,11 @@ async def run_job(client, msg, job_id, job):
     loop = asyncio.get_running_loop()
     tmp_dir = tempfile.mkdtemp(prefix="dl_")
     title = job["title"]
+    kind_ar = job.get("kind_ar", "فيديو")
     cancel_kb = [[btn("❌ إلغاء التحميل", f"cancel:{job_id}", "danger")]]
 
     try:
-        await safe_edit(msg, download_text(title, 0, job["size"], None), cancel_kb)
+        await safe_edit(msg, download_text(title, 0, job["size"], None, kind_ar), cancel_kb)
 
         # ---------- التحميل ----------
         state = {"last": 0}
@@ -1167,7 +1354,7 @@ async def run_job(client, msg, job_id, job):
             state["last"] = now
             done = d.get("downloaded_bytes") or 0
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or job["size"]
-            text = download_text(title, done, total, d.get("speed"))
+            text = download_text(title, done, total, d.get("speed"), kind_ar)
             asyncio.run_coroutine_threadsafe(safe_edit(msg, text, cancel_kb), loop)
 
         monitor = asyncio.create_task(monitor_download(msg, job, tmp_dir, cancel_kb))
@@ -1184,6 +1371,46 @@ async def run_job(client, msg, job_id, job):
         real_size = os.path.getsize(path)
         if real_size > MAX_FILE_SIZE:
             await safe_edit(msg, "❌ <b>الملف المنزّل أكبر من 2 جيجا، مش هينفع يترفع.</b>")
+            return
+
+        # ---------- ملف عادي (مش فيديو): بيتبعت كصورة أو كملف ----------
+        if job.get("is_file"):
+            fup = {"start": time.time(), "last": 0}
+
+            async def file_progress(current, total):
+                if job["cancel"]:
+                    client.stop_transmission()
+                now = time.time()
+                if now - fup["last"] < UPDATE_EVERY and current < total:
+                    return
+                fup["last"] = now
+                elapsed = now - fup["start"]
+                speed = current / elapsed if elapsed > 0 else 0
+                eta = (total - current) / speed if speed else None
+                await safe_edit(msg, upload_text(title, current, total, speed, eta, kind_ar), cancel_kb)
+
+            await safe_edit(msg, upload_text(title, 0, real_size, None, None, kind_ar), cancel_kb)
+            caption = f"<b>{html.escape(title)}</b>"
+            sent = None
+            ext = os.path.splitext(title)[1].lower()
+            if job.get("is_image") and ext != ".gif" and real_size <= 10 * 1024 * 1024:
+                try:
+                    sent = await client.send_photo(
+                        chat_id=msg.chat.id, photo=path, caption=caption, progress=file_progress
+                    )
+                except Exception:
+                    if job["cancel"]:
+                        raise
+                    sent = None  # الصورة مش مناسبة كصورة: هنبعتها كملف
+            if sent is None and not job["cancel"]:
+                sent = await client.send_document(
+                    chat_id=msg.chat.id, document=path, caption=caption,
+                    file_name=title, progress=file_progress,
+                )
+            if sent is None or job["cancel"]:
+                await safe_edit(msg, "❌ <b>تم إلغاء الرفع.</b>")
+            else:
+                await msg.delete()
             return
 
         # ---------- بيانات الفيديو والصورة المصغرة ----------
