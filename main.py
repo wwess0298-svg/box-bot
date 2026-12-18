@@ -710,27 +710,48 @@ def is_quality_site(url):
     return any(host == d or host.endswith("." + d) for d in QUALITY_SITES)
 
 
-def quality_opts():
+def is_hls_url(url):
+    """رابط HLS (m3u8)؟"""
+    return bool(re.search(r"\.m3u8(?:$|[?#&])", url, re.I))
+
+
+def referer_headers(referer):
+    """هيدرز الطلب لو الرابط محتاج Referer (شائع في روابط m3u8)."""
+    if not referer:
+        return {}
+    parts = urllib.parse.urlparse(referer)
+    headers = {"User-Agent": BROWSER_UA, "Referer": referer}
+    if parts.scheme and parts.netloc:
+        headers["Origin"] = f"{parts.scheme}://{parts.netloc}"
+    return headers
+
+
+def quality_opts(referer=None):
     opts = {
         "quiet": True,
         "no_warnings": True,
+        "noprogress": True,
         "noplaylist": True,
         "nocheckcertificate": True,
     }
     # يوتيوب محتاج Node.js عشان yt-dlp يفك التشفير (لو متنزّل على الجهاز)
     if shutil.which("node"):
         opts["js_runtimes"] = {"node": {}}
+    if referer:
+        opts["http_headers"] = referer_headers(referer)
     return opts
 
 
-def fetch_info_q(url):
-    with yt_dlp.YoutubeDL(quality_opts()) as ydl:
+def fetch_info_q(url, referer=None):
+    with yt_dlp.YoutubeDL(quality_opts(referer)) as ydl:
         info = ydl.extract_info(url, download=False)
     if info.get("entries"):
         entries = [e for e in info["entries"] if e]
         if not entries:
             raise RuntimeError("مفيش فيديو في الرابط ده.")
         info = entries[0]
+    if info.get("is_live"):
+        raise RuntimeError("ده بث مباشر (Live) ومش مدعوم. ابعت رابط فيديو مسجّل.")
     return info
 
 
@@ -851,8 +872,8 @@ def build_options(info):
     return options
 
 
-def download_one(url, opt, out_dir, hook):
-    opts = quality_opts()
+def download_one(url, opt, out_dir, hook, referer=None):
+    opts = quality_opts(referer)
     opts.update(
         {
             "format": opt["fmt"],
@@ -1081,7 +1102,7 @@ async def run_items_job(client, msg, job_id, job):
         JOBS.pop(job_id, None)
 
 
-async def handle_quality_link(message, url):
+async def handle_quality_link(message, url, referer=None):
     now = time.time()
     for jid in [j for j, v in JOBS.items() if now - v.get("created", now) > JOB_TTL]:
         JOBS.pop(jid, None)
@@ -1089,7 +1110,7 @@ async def handle_quality_link(message, url):
     status = await message.reply_text("⏳ <b>جارِ جلب الجودات المتاحة...</b>", quote=True)
 
     try:
-        info = await asyncio.to_thread(fetch_info_q, url)
+        info = await asyncio.to_thread(fetch_info_q, url, referer)
         options = build_options(info)
     except Exception as e:
         try:
@@ -1114,6 +1135,7 @@ async def handle_quality_link(message, url):
         "uploader": info.get("uploader") or info.get("channel") or "",
         "duration": info.get("duration"),
         "options": options,
+        "referer": referer,
         "selected": set(),
         "user_id": message.from_user.id,
         "cancel": False,
@@ -1201,7 +1223,7 @@ async def q_process_one(client, msg, job, opt, idx, n, work_dir, loop, cancel_kb
         text = q_download_text(title, label, kind_ar, done, total, d.get("speed"))
         asyncio.run_coroutine_threadsafe(safe_edit(msg, text, cancel_kb), loop)
 
-    path = await asyncio.to_thread(download_one, job["url"], opt, work_dir, hook)
+    path = await asyncio.to_thread(download_one, job["url"], opt, work_dir, hook, job.get("referer"))
     if job["cancel"]:
         raise Cancelled()
 
@@ -1352,7 +1374,7 @@ WELCOME_TEXT = """👋 مرحباً ({name})
 
 ⛓️‍💥 يلا ابعت الرابط التنزيل  🚀
 
-✅ المطور :  Ê͜͡Ł§͜͡ÂK͜͡Â"""
+✅ المطور : http://t.me/Ahmed536Elsaka"""
 
 # المواقع المدعومة (الاسم في الزرار ، الاسم في العنوان ، المواقع)
 SITE_CATEGORIES = {
@@ -1492,12 +1514,16 @@ async def present_choice(status, message, url, info):
 
 @app.on_message(filters.text & filters.private & ~filters.command(["start"]))
 async def on_link(client, message):
-    m = re.search(r"https?://\S+", message.text or "")
-    if not m:
+    urls = re.findall(r"https?://\S+", message.text or "")
+    if not urls:
         return  # مفيش رابط: نتجاهل الرسالة من غير أي رد
-    url = m.group(0)
+    url = urls[0]
 
-    # روابط المنصات (يوتيوب / تيك توك / ...) بتعرض قايمة جودات تختار منها
+    # روابط المنصات (يوتيوب / تيك توك / ...) وروابط HLS (m3u8) بتعرض قايمة جودات تختار منها
+    if is_hls_url(url):
+        # رابط تاني بعد الأول (اختياري) بيتستخدم كـ Referer
+        await handle_quality_link(message, url, urls[1] if len(urls) > 1 else None)
+        return
     if is_quality_site(url):
         await handle_quality_link(message, url)
         return
