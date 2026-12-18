@@ -1512,8 +1512,10 @@ async def present_choice(status, message, url, info):
     await edit_with_buttons(status, text, kb)
 
 
-@app.on_message(filters.text & filters.private & ~filters.command(["start"]))
+@app.on_message(filters.text & filters.private & filters.incoming & ~filters.command(["start"]))
 async def on_link(client, message):
+    if getattr(message, "outgoing", False) is True:
+        return  # رسالة البوت نفسه (زي رسالة الترحيب) مش رابط من مستخدم
     urls = re.findall(r"https?://\S+", message.text or "")
     if not urls:
         return  # مفيش رابط: نتجاهل الرسالة من غير أي رد
