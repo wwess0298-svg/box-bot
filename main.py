@@ -726,7 +726,24 @@ def referer_headers(referer):
     return headers
 
 
-def quality_opts(referer=None):
+def impersonation_available():
+    """curl_cffi متنزّلة؟ (بتخلّي yt-dlp يتعامل كأنه متصفح حقيقي عشان يعدّي حماية Cloudflare)"""
+    try:
+        import curl_cffi  # noqa: F401
+        from yt_dlp.networking.impersonate import ImpersonateTarget  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+CLOUDFLARE_HELP = (
+    "الموقع ده محمي بـ Cloudflare (حماية ضد البوتات). لتجاوزها لازم مكتبة curl_cffi:\n"
+    "على اللابتوب: py -3.12 -m pip install -U curl_cffi ثم أعد تشغيل البوت.\n"
+    "على الموبايل (Termux) غالباً مش بتتثبّت."
+)
+
+
+def quality_opts(referer=None, impersonate=False):
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -739,12 +756,31 @@ def quality_opts(referer=None):
         opts["js_runtimes"] = {"node": {}}
     if referer:
         opts["http_headers"] = referer_headers(referer)
+    if impersonate and impersonation_available():
+        from yt_dlp.networking.impersonate import ImpersonateTarget
+        opts["impersonate"] = ImpersonateTarget.from_str("chrome")
+        opts["extractor_args"] = {"generic": {"impersonate": [""]}}
     return opts
 
 
 def fetch_info_q(url, referer=None):
-    with yt_dlp.YoutubeDL(quality_opts(referer)) as ydl:
-        info = ydl.extract_info(url, download=False)
+    impersonated = False
+    try:
+        with yt_dlp.YoutubeDL(quality_opts(referer)) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as e:
+        msg = str(e)
+        blocked = "anti-bot" in msg or "Cloudflare" in msg or "HTTP Error 403" in msg
+        if not blocked:
+            raise
+        if not impersonation_available():
+            if "anti-bot" in msg or "Cloudflare" in msg:
+                raise RuntimeError(CLOUDFLARE_HELP)
+            raise
+        # نجرّب تاني بتقليد متصفح حقيقي
+        with yt_dlp.YoutubeDL(quality_opts(referer, impersonate=True)) as ydl:
+            info = ydl.extract_info(url, download=False)
+        impersonated = True
     if info.get("entries"):
         entries = [e for e in info["entries"] if e]
         if not entries:
@@ -752,6 +788,8 @@ def fetch_info_q(url, referer=None):
         info = entries[0]
     if info.get("is_live"):
         raise RuntimeError("ده بث مباشر (Live) ومش مدعوم. ابعت رابط فيديو مسجّل.")
+    if impersonated:
+        info["_impersonate"] = True
     return info
 
 
@@ -872,8 +910,8 @@ def build_options(info):
     return options
 
 
-def download_one(url, opt, out_dir, hook, referer=None):
-    opts = quality_opts(referer)
+def download_one(url, opt, out_dir, hook, referer=None, impersonate=False):
+    opts = quality_opts(referer, impersonate)
     opts.update(
         {
             "format": opt["fmt"],
@@ -1136,6 +1174,7 @@ async def handle_quality_link(message, url, referer=None):
         "duration": info.get("duration"),
         "options": options,
         "referer": referer,
+        "impersonate": bool(info.get("_impersonate")),
         "selected": set(),
         "user_id": message.from_user.id,
         "cancel": False,
@@ -1223,7 +1262,9 @@ async def q_process_one(client, msg, job, opt, idx, n, work_dir, loop, cancel_kb
         text = q_download_text(title, label, kind_ar, done, total, d.get("speed"))
         asyncio.run_coroutine_threadsafe(safe_edit(msg, text, cancel_kb), loop)
 
-    path = await asyncio.to_thread(download_one, job["url"], opt, work_dir, hook, job.get("referer"))
+    path = await asyncio.to_thread(
+        download_one, job["url"], opt, work_dir, hook, job.get("referer"), job.get("impersonate", False)
+    )
     if job["cancel"]:
         raise Cancelled()
 
