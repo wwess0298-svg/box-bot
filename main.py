@@ -21,18 +21,21 @@ from pyrogram.enums import ParseMode
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 # ============================== الإعدادات ==============================
+# هات API_ID و API_HASH من https://my.telegram.org  (قسم API development tools)
 API_ID = int(os.environ.get("API_ID", "0"))
 API_HASH = os.environ.get("API_HASH", "")
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 
-MAX_FILE_SIZE = int(1.95 * 1024 * 1024 * 1024)
+MAX_FILE_SIZE = int(1.95 * 1024 * 1024 * 1024)  # ~1.95 جيجا (حد تيليجرام للبوتات 2 جيجا)
 FORMAT = "best[ext=mp4]/best"
-UPDATE_EVERY = 3
+UPDATE_EVERY = 3  # تحديث رسالة التقدم كل كام ثانية
 BROWSER_UA = (
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 )
-SSL_CTX = ssl._create_unverified_context()
+SSL_CTX = ssl._create_unverified_context()  # بعض المواقع شهادتها ناقصة
+# مواقع الرابط المباشر بتاعها بيرجّع 403 من غير Referer معين (الاختبار بتاعك: 403 -> 206).
+# لو لقيت موقع تاني بيدّي 403، ضيف سطر جديد هنا: "دومين_الرابط": "صفحة_التحميل"
 VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".flv", ".wmv", ".mpg", ".mpeg", ".3gp")
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 FILE_EXTS = IMAGE_EXTS + (
@@ -43,8 +46,8 @@ FILE_EXTS = IMAGE_EXTS + (
 KNOWN_REFERERS = {
     "cdn-video.xyz": "https://down.vidtube.one/",
 }
-MAX_QUALITY = 1080
-JOB_TTL = 6 * 3600
+MAX_QUALITY = 1080   # أعلى جودة بتظهر في قايمة Dailymotion / VK
+JOB_TTL = 6 * 3600   # طلبات الجودات اللي ماتكمّلتش بتتمسح بعد 6 ساعات
 
 app = Client(
     "box_bot",
@@ -55,23 +58,15 @@ app = Client(
     max_concurrent_transmissions=4,
 )
 
-JOBS = {}
+JOBS = {}  # job_id -> بيانات الطلب
 SEP = "━━━━━━━━━━━━━━━━━━━━"
+DOWNLOAD_CUSTOM_EMOJI = '<tg-emoji emoji-id="6050916674415105265">⬇️</tg-emoji>'
+
 
 class Cancelled(Exception):
     pass
 
-# ============================== أيقونات متحركة ==============================
-def get_anim(seq):
-    return seq[int(time.time() * 2) % len(seq)]
 
-DOWNLOAD_ICONS = ["📥", "⬇️", "📥", "⏬"]
-UPLOAD_ICONS = ["📤", "⬆️", "📤", "⏫"]
-ROCKET_ICONS = ["🚀", "🛸", "☄️"]
-CANCEL_ICONS = ["❌", "🚫", "⚠️"]
-WAIT_ICONS = ["⏳", "⌛"]
-SPEED_ICONS = ["🚀", "⚡", "💨"]
-SIZE_ICONS = ["💾", "📊", "📁"]
 # ============================== أدوات مساعدة ==============================
 def human_size(n):
     if not n:
@@ -83,6 +78,7 @@ def human_size(n):
         n /= 1024
     return f"{n:.2f} GB" if n >= 1 else f"{n * 1024:.1f} MB"
 
+
 def human_time(sec):
     sec = int(sec)
     if sec < 60:
@@ -93,6 +89,7 @@ def human_time(sec):
     h, m = divmod(m, 60)
     return f"{h} ساعة و {m} دقيقة"
 
+
 def fmt_duration(sec):
     if not sec:
         return ""
@@ -101,27 +98,38 @@ def fmt_duration(sec):
     m, s = divmod(r, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
+
 def green_bar(p, n=10):
     filled = max(0, min(n, int(p / 100 * n)))
     return "🟩" * filled + "⬜" * (n - filled)
 
-def shade_bar(p, n=15):
+
+def shade_bar(p, n=15):  # طول شريط الرفع (قلّله لو النسبة نزلت سطر جديد)
     filled = max(0, min(n, int(p / 100 * n)))
     return "[" + "█" * filled + "░" * (n - filled) + "]"
 
-UPLOAD_BAR_STYLE = "boxes"
+
+# ---------- أشرطة التقدم ----------
+UPLOAD_BAR_STYLE = "boxes"   # شكل شريط الرفع. الاختيارات: "glow" أو "boxes" أو "battery"
+
 
 def ltr(text):
+    """بيمنع تلخبط ترتيب الأرقام والوحدات (MB / KB) وسط الكلام العربي."""
     return "\u200e" + text
+
 
 def _cells(p, n):
     return max(0, min(n, int(p / 100 * n)))
 
+
 def rocket_bar(p, n=10):
+    """شريط التحميل: مربعات زرقاء والصاروخ على راس التقدم."""
     head = min(_cells(p, n), n - 1)
-    return "🟦" * head + get_anim(ROCKET_ICONS) + "⬛" * (n - head - 1)
+    return "🟦" * head + "🚀" + "⬛" * (n - head - 1)
+
 
 def upload_bar(p):
+    """شريط الرفع (بيتغيّر من UPLOAD_BAR_STYLE فوق)."""
     if UPLOAD_BAR_STYLE == "boxes":
         n = 10
         head = min(_cells(p, n), n - 1)
@@ -134,11 +142,13 @@ def upload_bar(p):
     f = _cells(p, n)
     return "▰" * f + "▱" * (n - f)
 
+
 def header(title, label=None):
     text = f"<b>{html.escape(title)}</b>\n"
     if label:
         text += f"{html.escape(label)}\n"
     return text + f"{SEP}\n\n"
+
 
 def download_text(title, done, total, speed, kind="فيديو"):
     p = (done / total * 100) if total else 0
@@ -147,13 +157,14 @@ def download_text(title, done, total, speed, kind="فيديو"):
     eta_txt = human_time(eta) if eta is not None else "..."
     return (
         header(title)
-        + f"{get_anim(DOWNLOAD_ICONS)} <b>جاري تحميل {kind}...</b>\n"
-        + f"{get_anim(ROCKET_ICONS)} <i>نمط الصاروخ</i>\n\n"
+        + f"{DOWNLOAD_CUSTOM_EMOJI} <b>جاري تحميل {kind}...</b>\n"
+        + "🚀 <i>نمط الصاروخ</i>\n\n"
         + f"{rocket_bar(p)}  <b>{p:.1f}%</b>\n"
-        + f"{get_anim(SIZE_ICONS)} الحجم: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
-        + f"{get_anim(SPEED_ICONS)} السرعة: {ltr(speed_txt)}\n"
-        + f"{get_anim(WAIT_ICONS)} المتبقي: {eta_txt}"
+        + f"📊 الحجم: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
+        + f"🚀 السرعة: {ltr(speed_txt)}\n"
+        + f"⏳ المتبقي: {eta_txt}"
     )
+
 
 def upload_text(title, done, total, speed, eta, kind="فيديو"):
     p = (done / total * 100) if total else 0
@@ -161,23 +172,28 @@ def upload_text(title, done, total, speed, eta, kind="فيديو"):
     eta_txt = human_time(eta) if eta is not None else "..."
     return (
         header(title)
-        + f"{get_anim(UPLOAD_ICONS)} <b>جاري رفع {kind} إلى تيليجرام...</b>\n\n"
+        + f"📤 <b>جاري رفع {kind} إلى تيليجرام...</b>\n\n"
         + f"{upload_bar(p)}  <b>{p:.0f}%</b>\n"
-        + f"{get_anim(SIZE_ICONS)} المرفوع: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
-        + f"{get_anim(SPEED_ICONS)} السرعة: {ltr(speed_txt)}\n"
-        + f"{get_anim(WAIT_ICONS)} المتبقي: {eta_txt}"
+        + f"💾 المرفوع: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
+        + f"🚀 السرعة: {ltr(speed_txt)}\n"
+        + f"⏳ المتبقي: {eta_txt}"
     )
 
+
+# ============================== أزرار ملونة (Bot API 9.4) ==============================
+# style: "success" = أخضر ، "danger" = أحمر ، "primary" = أزرق ، None = عادي
 def btn(text, data, style=None):
     b = {"text": text, "callback_data": data}
     if style:
         b["style"] = style
     return b
 
+
 def plain_markup(rows):
     return InlineKeyboardMarkup(
         [[InlineKeyboardButton(b["text"], callback_data=b["callback_data"]) for b in row] for row in rows]
     )
+
 
 def tg_api(method, payload):
     req = urllib.request.Request(
@@ -188,7 +204,9 @@ def tg_api(method, payload):
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode("utf-8"))
 
+
 async def edit_with_buttons(msg, text, rows=None):
+    """بيعدّل الرسالة بأزرار ملونة، ولو فشل بيرجع للأزرار العادية."""
     payload = {
         "chat_id": msg.chat.id,
         "message_id": msg.id,
@@ -208,10 +226,11 @@ async def edit_with_buttons(msg, text, rows=None):
         except Exception:
             pass
         if "not modified" in body or e.code == 429:
-            return
+            return  # مفيش تغيير أو ضغط مؤقت، عادي
     except Exception:
         pass
     await msg.edit_text(text, reply_markup=plain_markup(rows) if rows else None)
+
 
 async def edit_markup(msg, rows):
     payload = {
@@ -224,13 +243,16 @@ async def edit_markup(msg, rows):
     except Exception:
         await msg.edit_reply_markup(plain_markup(rows))
 
+
 async def safe_edit(msg, text, kb=None):
     try:
         await edit_with_buttons(msg, text, kb)
     except Exception:
         pass
 
+
 async def delete_status(msg):
+    """بيمسح رسالة التقدم: Bot API الأول، وبعدها الطريقة العادية، وآخر حل بنشيل الأزرار ونكتب "تم"."""
     for attempt in range(2):
         try:
             await asyncio.to_thread(tg_api, "deleteMessage", {"chat_id": msg.chat.id, "message_id": msg.id})
@@ -241,7 +263,7 @@ async def delete_status(msg):
             except Exception:
                 body = ""
             if "not found" in body:
-                return True
+                return True  # اتمسحت قبل كده
         except Exception:
             pass
         try:
@@ -250,10 +272,13 @@ async def delete_status(msg):
         except Exception:
             pass
         await asyncio.sleep(1.5)
-    await safe_edit(msg, "✅ <b>تم.</b>")
+    await safe_edit(msg, "✅ <b>تم.</b>")  # من غير أزرار
     return False
 
+
+# ============================== yt-dlp ==============================
 def probe_size(info):
+    """يحاول يعرف حجم الملف من الرابط المباشر لو yt-dlp ما عرفوش."""
     try:
         direct = info.get("url")
         if not direct:
@@ -275,6 +300,7 @@ def probe_size(info):
         pass
     return None
 
+
 def ytdlp_base_opts():
     return {
         "quiet": True,
@@ -284,14 +310,17 @@ def ytdlp_base_opts():
         "http_headers": {"User-Agent": BROWSER_UA},
     }
 
+
 def quality_text(info, title):
+    """بيطلّع نص زي "720p MP4" من اللي معروف عن الفيديو."""
     ext = (info.get("ext") or os.path.splitext(title)[1].lstrip(".") or "").upper()
     h = info.get("height")
-    if not h:
+    if not h:  # لو مش معروف، نحاول نلاقيه في اسم الملف (زي 1080p)
         m = re.search(r"(?<!\d)(2160|1440|1080|720|576|480|360|240|144)[pP]", title)
         h = int(m.group(1)) if m else None
     parts = ([f"{h}p"] if h else []) + ([ext] if ext else [])
     return " ".join(parts) or "غير معروف"
+
 
 def fetch_info_ytdlp(url):
     opts = ytdlp_base_opts()
@@ -309,6 +338,7 @@ def fetch_info_ytdlp(url):
         height = min(w, h) if w and h else h
         return {"title": title, "size": size, "direct": False, "ext": ext, "height": height}
 
+
 def known_referer(url):
     try:
         host = urllib.parse.urlparse(url).netloc.lower().split(":")[0]
@@ -319,7 +349,9 @@ def known_referer(url):
             return ref
     return None
 
+
 def direct_info(url, referer=None):
+    """للروابط المباشرة اللي yt-dlp مش بيعرف يقراها (SSL ناقص / 403)."""
     headers = {"User-Agent": BROWSER_UA, "Range": "bytes=0-0"}
     if referer:
         headers["Referer"] = referer
@@ -347,19 +379,23 @@ def direct_info(url, referer=None):
             name += ".mp4"
         return {"title": name, "size": size, "direct": True, "referer": referer}
 
+
 def _host(url):
     try:
         return urllib.parse.urlparse(url).netloc.lower().split(":")[0]
     except Exception:
         return ""
 
+
 def _host_is(host, *domains):
     return any(host == d or host.endswith("." + d) for d in domains)
+
 
 def fetch_html(url):
     req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
     with urllib.request.urlopen(req, timeout=20, context=SSL_CTX) as r:
         return r.read(2_000_000).decode("utf-8", "ignore")
+
 
 def has_file_ext(url):
     try:
@@ -367,7 +403,10 @@ def has_file_ext(url):
     except Exception:
         return False
 
+
 def resolve_file_host(url):
+    """بيحوّل روابط Dropbox / Google Drive / OneDrive / MediaFire / Pixeldrain لرابط تحميل مباشر.
+    بيرجّع (الرابط المباشر، referer) أو None لو الرابط مش من الأنواع دي."""
     host = _host(url)
     p = urllib.parse.urlparse(url)
 
@@ -413,6 +452,7 @@ def resolve_file_host(url):
 
     return None
 
+
 def fetch_info(url):
     resolved = resolve_file_host(url)
     if resolved:
@@ -432,6 +472,7 @@ def fetch_info(url):
         if info:
             return info
 
+    # موقع معروف إنه بيحتاج Referer: نجرّبه الأول على طول
     ref = known_referer(url)
     if ref:
         try:
@@ -443,6 +484,7 @@ def fetch_info(url):
     try:
         return fetch_info_ytdlp(url)
     except Exception as first_error:
+        # آخر محاولة: من غير Referer، وبعدين بكل Referer معروف
         tries = [None] + [r for r in dict.fromkeys(KNOWN_REFERERS.values()) if r != ref]
         for r in tries:
             try:
@@ -452,6 +494,7 @@ def fetch_info(url):
             if info:
                 return info
         raise first_error
+
 
 def direct_download(url, tmp_dir, title, referer=None):
     ext = os.path.splitext(title)[1] or ".mp4"
@@ -481,6 +524,7 @@ def direct_download(url, tmp_dir, title, referer=None):
         shutil.copyfileobj(r, f, 1024 * 1024)
     return path
 
+
 def download(url, tmp_dir, hook, direct=False, title="video.mp4", referer=None):
     if direct:
         return direct_download(url, tmp_dir, title, referer)
@@ -506,7 +550,9 @@ def download(url, tmp_dir, hook, direct=False, title="video.mp4", referer=None):
         raise RuntimeError("لم يتم العثور على الملف بعد التنزيل.")
     return max(files, key=os.path.getsize)
 
+
 def kill_by_path(path):
+    """بيوقف أي برنامج (زي aria2c) شغال على المجلد ده. بيشتغل على أندرويد/لينكس وويندوز."""
     try:
         if os.name == "nt":
             safe = path.replace("'", "''")
@@ -521,17 +567,19 @@ def kill_by_path(path):
     except Exception:
         pass
 
+
 def aria_progress(ctl_path):
+    """بيقرا ملف المتابعة بتاع aria2 (.aria2) ويرجّع الحجم اللي اتحمّل فعلاً، أو None لو مقدرش."""
     try:
         with open(ctl_path, "rb") as f:
             data = f.read()
-        pos = 6
+        pos = 6  # النسخة + الامتداد
         (hlen,) = struct.unpack(">I", data[pos:pos + 4])
         pos += 4 + hlen
         (plen,) = struct.unpack(">I", data[pos:pos + 4])
         pos += 4
         (total,) = struct.unpack(">Q", data[pos:pos + 8])
-        pos += 16
+        pos += 16  # الحجم الكلي + حجم الرفع
         (blen,) = struct.unpack(">I", data[pos:pos + 4])
         pos += 4
         bitfield = data[pos:pos + blen]
@@ -545,6 +593,7 @@ def aria_progress(ctl_path):
         for i in range(pieces):
             if bitfield[i >> 3] & (0x80 >> (i & 7)):
                 done += plen if i < pieces - 1 else total - plen * (pieces - 1)
+        # القطع اللي لسه بتتحمّل (بتتحسب بالبلوكات 16 كيلو)
         try:
             (n,) = struct.unpack(">I", data[pos:pos + 4])
             pos += 4
@@ -561,7 +610,9 @@ def aria_progress(ctl_path):
     except Exception:
         return None
 
+
 def dir_bytes(tmp_dir):
+    """حجم اللي اتنزّل فعلاً (بيتجاهل المساحات الفاضية) عشان شريط التقدم."""
     total = 0
     try:
         for f in os.listdir(tmp_dir):
@@ -569,17 +620,20 @@ def dir_bytes(tmp_dir):
                 continue
             path = os.path.join(tmp_dir, f)
             st = os.stat(path)
-            blocks = getattr(st, "st_blocks", 0)
+            blocks = getattr(st, "st_blocks", 0)  # مش موجودة على ويندوز
             if blocks:
                 total += blocks * 512
                 continue
+            # ويندوز: الحجم الظاهري مش دقيق مع aria2، فنقرا ملف المتابعة بتاعه
             real = aria_progress(path + ".aria2")
             total += real if real is not None else st.st_size
     except Exception:
         pass
     return total
 
+
 async def monitor_download(msg, job, tmp_dir, kb):
+    """بيتابع حجم الملف كل كام ثانية ويحدّث الرسالة، ويوقف aria2 لو اتضغط إلغاء."""
     title = job["title"]
     last_bytes, last_t = 0, time.time()
     while True:
@@ -596,6 +650,8 @@ async def monitor_download(msg, job, tmp_dir, kb):
             done = total
         await safe_edit(msg, download_text(title, done, total, speed, job.get("kind_ar", "فيديو")), kb)
 
+
+# ============================== ffprobe / ffmpeg ==============================
 def probe(path):
     duration = width = height = 0
     try:
@@ -616,6 +672,7 @@ def probe(path):
         pass
     return duration, width, height
 
+
 def make_thumb(path, duration, out_path):
     try:
         t = 3 if duration > 10 else 0
@@ -632,13 +689,19 @@ def make_thumb(path, duration, out_path):
         pass
     return None
 
+
+# ============================== Dailymotion / VK (اختيار الجودات) ==============================
 QUALITY_SITES = (
+    # فيديو
     "youtube.com", "youtu.be", "ok.ru", "streamable.com", "twitch.tv", "dailymotion.com", "dai.ly",
+    # تواصل اجتماعي
     "9gag.com", "bsky.app", "facebook.com", "fb.watch", "fb.com", "imgur.com", "instagram.com",
     "pinterest.com", "pin.it", "snapchat.com", "tiktok.com", "vk.com", "vk.ru", "vkvideo.ru",
     "x.com", "twitter.com",
+    # موسيقى
     "bandcamp.com", "soundcloud.com",
 )
+
 
 def is_quality_site(url):
     try:
@@ -647,10 +710,14 @@ def is_quality_site(url):
         return False
     return any(host == d or host.endswith("." + d) for d in QUALITY_SITES)
 
+
 def is_hls_url(url):
+    """رابط HLS (m3u8)؟"""
     return bool(re.search(r"\.m3u8(?:$|[?#&])", url, re.I))
 
+
 def referer_headers(referer):
+    """هيدرز الطلب لو الرابط محتاج Referer (شائع في روابط m3u8)."""
     if not referer:
         return {}
     parts = urllib.parse.urlparse(referer)
@@ -659,19 +726,23 @@ def referer_headers(referer):
         headers["Origin"] = f"{parts.scheme}://{parts.netloc}"
     return headers
 
+
 def impersonation_available():
+    """curl_cffi متنزّلة؟ (بتخلّي yt-dlp يتعامل كأنه متصفح حقيقي عشان يعدّي حماية Cloudflare)"""
     try:
-        import curl_cffi
-        from yt_dlp.networking.impersonate import ImpersonateTarget
+        import curl_cffi  # noqa: F401
+        from yt_dlp.networking.impersonate import ImpersonateTarget  # noqa: F401
         return True
     except Exception:
         return False
+
 
 CLOUDFLARE_HELP = (
     "الموقع ده محمي بـ Cloudflare (حماية ضد البوتات). لتجاوزها لازم مكتبة curl_cffi:\n"
     "على اللابتوب: py -3.12 -m pip install -U curl_cffi ثم أعد تشغيل البوت.\n"
     "على الموبايل (Termux) غالباً مش بتتثبّت."
 )
+
 
 def quality_opts(referer=None, impersonate=False):
     opts = {
@@ -681,6 +752,7 @@ def quality_opts(referer=None, impersonate=False):
         "noplaylist": True,
         "nocheckcertificate": True,
     }
+    # يوتيوب محتاج Node.js عشان yt-dlp يفك التشفير (لو متنزّل على الجهاز)
     if shutil.which("node"):
         opts["js_runtimes"] = {"node": {}}
     if referer:
@@ -691,7 +763,9 @@ def quality_opts(referer=None, impersonate=False):
         opts["extractor_args"] = {"generic": {"impersonate": [""]}}
     return opts
 
+
 def guess_referers(url):
+    """لو السيرفر رفض بـ 403 ومفيش Referer، بنجرّب نفترض إنه الموقع نفسه."""
     host = _host(url)
     parts = host.split(".")
     refs = []
@@ -700,9 +774,11 @@ def guess_referers(url):
     refs.append(f"https://{host}/")
     return list(dict.fromkeys(refs))
 
+
 def _extract_q(url, referer, impersonate):
     with yt_dlp.YoutubeDL(quality_opts(referer, impersonate)) as ydl:
         return ydl.extract_info(url, download=False)
+
 
 def fetch_info_q(url, referer=None):
     can_imp = impersonation_available()
@@ -713,6 +789,7 @@ def fetch_info_q(url, referer=None):
         msg = str(first)
         if not ("anti-bot" in msg or "Cloudflare" in msg or "HTTP Error 403" in msg):
             raise
+        # السيرفر رافض: نجرّب بتقليد متصفح، وبعدين بتخمين Referer
         plan = []
         if can_imp:
             plan.append((referer, True))
@@ -743,6 +820,7 @@ def fetch_info_q(url, referer=None):
         info["_referer"] = used_ref
     return info
 
+
 def q_download_text(title, label, kind_ar, done, total, speed):
     p = (done / total * 100) if total else 0
     speed_txt = f"{human_size(speed)}/s" if speed else "..."
@@ -750,13 +828,14 @@ def q_download_text(title, label, kind_ar, done, total, speed):
     eta_txt = human_time(eta) if eta is not None else "..."
     return (
         header(title, label)
-        + f"{get_anim(DOWNLOAD_ICONS)} <b>جاري تحميل {kind_ar}...</b>\n"
-        + f"{get_anim(ROCKET_ICONS)} <i>نمط الصاروخ</i>\n\n"
+        + f"{DOWNLOAD_CUSTOM_EMOJI} <b>جاري تحميل {kind_ar}...</b>\n"
+        + "🚀 <i>نمط الصاروخ</i>\n\n"
         + f"{rocket_bar(p)}  <b>{p:.1f}%</b>\n"
-        + f"{get_anim(SIZE_ICONS)} الحجم: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
-        + f"{get_anim(SPEED_ICONS)} السرعة: {ltr(speed_txt)}\n"
-        + f"{get_anim(WAIT_ICONS)} المتبقي: {eta_txt}"
+        + f"📊 الحجم: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
+        + f"🚀 السرعة: {ltr(speed_txt)}\n"
+        + f"⏳ المتبقي: {eta_txt}"
     )
+
 
 def q_upload_text(title, label, kind_ar, done, total, speed, eta):
     p = (done / total * 100) if total else 0
@@ -764,12 +843,13 @@ def q_upload_text(title, label, kind_ar, done, total, speed, eta):
     eta_txt = human_time(eta) if eta is not None else "..."
     return (
         header(title, label)
-        + f"{get_anim(UPLOAD_ICONS)} <b>جاري رفع {kind_ar} إلى تيليجرام...</b>\n\n"
+        + f"📤 <b>جاري رفع {kind_ar} إلى تيليجرام...</b>\n\n"
         + f"{upload_bar(p)}  <b>{p:.0f}%</b>\n"
-        + f"{get_anim(SIZE_ICONS)} المرفوع: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
-        + f"{get_anim(SPEED_ICONS)} السرعة: {ltr(speed_txt)}\n"
-        + f"{get_anim(WAIT_ICONS)} المتبقي: {eta_txt}"
+        + f"💾 المرفوع: {ltr((human_size(done) if done else '0 B') + ' / ' + human_size(total))}\n"
+        + f"🚀 السرعة: {ltr(speed_txt)}\n"
+        + f"⏳ المتبقي: {eta_txt}"
     )
+
 
 def fsize(f, duration):
     size = f.get("filesize") or f.get("filesize_approx")
@@ -780,7 +860,9 @@ def fsize(f, duration):
         return int(tbr * 1000 / 8 * duration)
     return None
 
+
 def build_options(info):
+    """بيطلّع قايمة الجودات (فيديو وصوت) مع الأحجام التقريبية."""
     formats = info.get("formats") or []
     duration = info.get("duration") or 0
 
@@ -794,12 +876,14 @@ def build_options(info):
         if f.get("vcodec") != "none" and f.get("acodec") != "none" and f.get("height")
     ]
 
+    # أحسن صوت للدمج مع الفيديو (m4a أفضل للدمج في mp4)
     best_audio = None
     if audio_only:
         best_audio = max(
             audio_only, key=lambda f: (f.get("ext") == "m4a", f.get("abr") or f.get("tbr") or 0)
         )
 
+    # أحسن فورمات لكل جودة (بنفضّل H.264 / mp4 عشان يشتغل في تيليجرام)
     by_q = {}
     for f in video_only + combined:
         w, h = f.get("width"), f.get("height")
@@ -828,6 +912,8 @@ def build_options(info):
             fmt = f["format_id"]
         options.append({"kind": "video", "label": f"{q}p", "fmt": fmt, "size": size})
 
+
+    # الصوت: أعلى جودة، وسط، أقل جودة (بحد أقصى 3)
     by_abr = {}
     for f in audio_only:
         abr = f.get("abr") or f.get("tbr")
@@ -846,9 +932,11 @@ def build_options(info):
         options.append(
             {"kind": "audio", "label": f"{key} kbps", "fmt": f["format_id"], "size": size, "abr": key}
         )
+    # لو مفيش جودات واضحة (بعض المنصات) نعرض خيار واحد "الأفضل"
     if not options and formats:
         options.append({"kind": "video", "label": "الأفضل", "fmt": "bv*+ba/b", "size": info.get("filesize") or info.get("filesize_approx")})
     return options
+
 
 def download_one(url, opt, out_dir, hook, referer=None, impersonate=False):
     opts = quality_opts(referer, impersonate)
@@ -878,6 +966,7 @@ def download_one(url, opt, out_dir, hook, referer=None, impersonate=False):
         raise RuntimeError("لم يتم العثور على الملف بعد التنزيل.")
     return max(files, key=os.path.getsize)
 
+
 def list_text(job):
     lines = [f"<b>{html.escape(job['title'])}</b>"]
     if job.get("duration"):
@@ -895,6 +984,7 @@ def list_text(job):
     lines.append("<b>اضغط على الجودات لتحديدها (يمكنك اختيار أكثر من جودة)، ثم اضغط زر التحميل:</b>")
     return "\n".join(lines)
 
+
 def build_kb(job_id, job):
     rows, row = [], []
     for i, o in enumerate(job["options"]):
@@ -907,16 +997,23 @@ def build_kb(job_id, job):
             row = []
     if row:
         rows.append(row)
-    rows.append([btn(f"{get_anim(DOWNLOAD_ICONS)} تحميل الجودات المحددة ({len(job['selected'])})", f"go:{job_id}", "success")])
-    rows.append([btn(f"{get_anim(CANCEL_ICONS)} إلغاء", f"x:{job_id}", "danger")])
+    rows.append([btn(f"⬇️ تحميل الجودات المحددة ({len(job['selected'])})", f"go:{job_id}", "success")])
+    rows.append([btn("❌ إلغاء", f"x:{job_id}", "danger")])
     return rows
 
+
+
+# ============================== حلول بديلة (تيك توك / إنستجرام) ==============================
+# لو yt-dlp فشل في تيك توك (مثلاً منشور "حساس" وبيطلب تسجيل دخول) بنجرّب خدمة TikWM.
+# الخدمة دي تبع طرف تالت: الرابط بيتبعت ليها. لو مش عايز كده خلّيها False.
 USE_TIKWM = True
+
 
 def fetch_json(url, timeout=25):
     req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as r:
         return json.loads(r.read().decode("utf-8", "ignore"))
+
 
 def tikwm_media(url):
     api = "https://www.tikwm.com/api/?" + urllib.parse.urlencode({"url": url, "hd": 1})
@@ -942,7 +1039,9 @@ def tikwm_media(url):
     size = d.get("hd_size") if d.get("hdplay") else d.get("size")
     return {"kind": "video", "title": title, "items": [{"url": video, "ext": ".mp4", "size": size or None}]}
 
+
 def instagram_images(url):
+    """منشورات الصور في إنستجرام (العامة بس): بنقرا صفحة الـ embed ونطلّع روابط الصور."""
     m = re.search(r"instagram\.com/(?:[^/]+/)?(?:p|tv|reel)/([A-Za-z0-9_-]+)", url)
     if not m:
         raise RuntimeError("مش قادر أقرا رابط إنستجرام ده")
@@ -964,14 +1063,16 @@ def instagram_images(url):
         raise RuntimeError("المنشور ده مش عام أو إنستجرام مدّاش الصور")
     q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("img_index")
     if q and q[0].isdigit() and 1 <= int(q[0]) <= len(urls):
-        urls = [urls[int(q[0]) - 1]]
+        urls = [urls[int(q[0]) - 1]]   # الرابط بيحدد صورة معيّنة
     return {
         "kind": "images",
         "title": f"instagram_{m.group(1)}",
         "items": [{"url": u, "ext": ".jpg"} for u in urls],
     }
 
+
 def fallback_media(url, error_text=""):
+    """بيجرّب طرق بديلة لما yt-dlp يفشل. بيرجّع وصف الوسائط أو None."""
     host = _host(url)
     path = urllib.parse.urlparse(url).path
     if USE_TIKWM and _host_is(host, "tiktok.com"):
@@ -979,6 +1080,7 @@ def fallback_media(url, error_text=""):
     if _host_is(host, "instagram.com") and re.search(r"/(p|tv)/", path) and "No video formats" in error_text:
         return instagram_images(url)
     return None
+
 
 def fetch_file(url, path, referer=None, limit=100 * 1024 * 1024):
     headers = {"User-Agent": BROWSER_UA}
@@ -996,6 +1098,7 @@ def fetch_file(url, path, referer=None, limit=100 * 1024 * 1024):
                 raise RuntimeError("الصورة كبيرة زيادة")
             f.write(chunk)
 
+
 def looks_like_image(path):
     try:
         head = open(path, "rb").read(16)
@@ -1006,7 +1109,9 @@ def looks_like_image(path):
         or (head[:4] == b"RIFF" and head[8:12] == b"WEBP") or head.startswith(b"BM")
     )
 
+
 async def present_media(status, message, url, media):
+    """بيعرض نتيجة الحل البديل بنفس شاشة الاختيار (فيديو واحد / صورة / مجموعة صور)."""
     items = media["items"]
     title = media["title"]
     if media["kind"] == "images" and len(items) > 1:
@@ -1019,10 +1124,11 @@ async def present_media(status, message, url, media):
         }
     await present_choice(status, message, url, info)
 
+
 async def run_items_job(client, msg, job_id, job):
     items, title = job["items"], job["title"]
     n = len(items)
-    cancel_kb = [[btn(f"{get_anim(CANCEL_ICONS)} إلغاء التحميل", f"cancel:{job_id}", "danger")]]
+    cancel_kb = [[btn("❌ إلغاء التحميل", f"cancel:{job_id}", "danger")]]
     tmp_dir = tempfile.mkdtemp(prefix="img_")
     try:
         for i, it in enumerate(items, 1):
@@ -1031,7 +1137,7 @@ async def run_items_job(client, msg, job_id, job):
             pct = (i - 1) / n * 100
             await safe_edit(
                 msg,
-                header(title) + f"{get_anim(DOWNLOAD_ICONS)} <b>جاري تحميل الصور ({i}/{n})...</b>\n\n{rocket_bar(pct)}  <b>{pct:.0f}%</b>",
+                header(title) + f"{DOWNLOAD_CUSTOM_EMOJI} <b>جاري تحميل الصور ({i}/{n})...</b>\n\n{rocket_bar(pct)}  <b>{pct:.0f}%</b>",
                 cancel_kb,
             )
             ext = it.get("ext") or ".jpg"
@@ -1047,26 +1153,27 @@ async def run_items_job(client, msg, job_id, job):
                     await client.send_photo(chat_id=msg.chat.id, photo=path, caption=caption)
                     continue
                 except Exception:
-                    pass
+                    pass  # الصورة مش مناسبة كصورة: هنبعتها كملف
             await client.send_document(
                 chat_id=msg.chat.id, document=path, caption=caption, file_name=f"{title[:60]}_{i}{ext}"
             )
         await delete_status(msg)
     except Cancelled:
-        await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>تم الإلغاء.</b>")
+        await safe_edit(msg, "❌ <b>تم الإلغاء.</b>")
     except Exception as e:
         err = html.escape(str(e))[:3000]
-        await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>حدث خطأ أثناء المعالجة:</b>\n<code>{err}</code>")
+        await safe_edit(msg, f"❌ <b>حدث خطأ أثناء المعالجة:</b>\n<code>{err}</code>")
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         JOBS.pop(job_id, None)
+
 
 async def handle_quality_link(message, url, referer=None):
     now = time.time()
     for jid in [j for j, v in JOBS.items() if now - v.get("created", now) > JOB_TTL]:
         JOBS.pop(jid, None)
 
-    status = await message.reply_text(f"{get_anim(WAIT_ICONS)} <b>جارِ جلب الجودات المتاحة...</b>", quote=True)
+    status = await message.reply_text("⏳ <b>جارِ جلب الجودات المتاحة...</b>", quote=True)
 
     try:
         info = await asyncio.to_thread(fetch_info_q, url, referer)
@@ -1080,11 +1187,11 @@ async def handle_quality_link(message, url, referer=None):
             await present_media(status, message, url, media)
             return
         err = html.escape(str(e))[:3000]
-        await status.edit_text(f"{get_anim(CANCEL_ICONS)} <b>تعذّر قراءة الرابط:</b>\n<code>{err}</code>")
+        await status.edit_text(f"❌ <b>تعذّر قراءة الرابط:</b>\n<code>{err}</code>")
         return
 
     if not options:
-        await status.edit_text(f"{get_anim(CANCEL_ICONS)} <b>ماقدرتش ألاقي جودات متاحة للرابط ده.</b>")
+        await status.edit_text("❌ <b>ماقدرتش ألاقي جودات متاحة للرابط ده.</b>")
         return
 
     job_id = uuid.uuid4().hex[:10]
@@ -1104,6 +1211,7 @@ async def handle_quality_link(message, url, referer=None):
     }
     JOBS[job_id] = job
     await edit_with_buttons(status, list_text(job), build_kb(job_id, job))
+
 
 @app.on_callback_query(filters.regex(r"^(q|go|x):"))
 async def on_quality_button(client, cq):
@@ -1138,10 +1246,11 @@ async def on_quality_button(client, cq):
         job["cancel"] = True
         if not job["started"]:
             JOBS.pop(job_id, None)
-            await safe_edit(cq.message, f"{get_anim(CANCEL_ICONS)} <b>تم الإلغاء.</b>")
+            await safe_edit(cq.message, "❌ <b>تم الإلغاء.</b>")
         await cq.answer("جارِ الإلغاء...")
         return
 
+    # action == "go"
     if job["started"]:
         await cq.answer("التحميل بدأ بالفعل.")
         return
@@ -1151,6 +1260,7 @@ async def on_quality_button(client, cq):
     job["started"] = True
     await cq.answer()
     asyncio.create_task(q_run_job(client, cq.message, job_id, job))
+
 
 async def q_process_one(client, msg, job, opt, idx, n, work_dir, loop, cancel_kb):
     title = job["title"]
@@ -1253,10 +1363,11 @@ async def q_process_one(client, msg, job, opt, idx, n, work_dir, loop, cancel_kb
         raise Cancelled()
     return "ok"
 
+
 async def q_run_job(client, msg, job_id, job):
     loop = asyncio.get_running_loop()
     tmp_root = tempfile.mkdtemp(prefix="q_")
-    cancel_kb = [[btn(f"{get_anim(CANCEL_ICONS)} إلغاء التحميل", f"x:{job_id}", "danger")]]
+    cancel_kb = [[btn("❌ إلغاء التحميل", f"x:{job_id}", "danger")]]
     chosen = [job["options"][i] for i in sorted(job["selected"])]
     n = len(chosen)
     skipped, errors = [], []
@@ -1291,19 +1402,23 @@ async def q_run_job(client, msg, job_id, job):
         if skipped:
             notes.append("⚠️ الجودات دي أكبر من 2 جيجا واتخطّيتها: " + "، ".join(skipped))
         for label, err in errors:
-            notes.append(f"{get_anim(CANCEL_ICONS)} فشل تحميل {label}:\n<code>{html.escape(err)[:500]}</code>")
+            notes.append(f"❌ فشل تحميل {label}:\n<code>{html.escape(err)[:500]}</code>")
         if notes:
             await client.send_message(msg.chat.id, "\n\n".join(notes))
 
     except Cancelled:
-        await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>تم الإلغاء.</b>")
+        await safe_edit(msg, "❌ <b>تم الإلغاء.</b>")
     except Exception as e:
         err = html.escape(str(e))[:3000]
-        await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>حدث خطأ أثناء المعالجة:</b>\n<code>{err}</code>")
+        await safe_edit(msg, f"❌ <b>حدث خطأ أثناء المعالجة:</b>\n<code>{err}</code>")
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
         JOBS.pop(job_id, None)
 
+
+# ============================== الهاندلرز ==============================
+# رسالة الترحيب اللي بتظهر لما حد يدوس /start. غيّر الكلام اللي بين العلامتين زي ما تحب.
+# {name} هيتبدل باسم الشخص، فسيبها لو عايز الاسم يظهر.
 WELCOME_TEXT = """👋 مرحباً ({name})
 
 ━━━━━━━━━━━━━━━
@@ -1330,6 +1445,7 @@ WELCOME_TEXT = """👋 مرحباً ({name})
 
 ✅ المطور : http://t.me/Ahmed536Elsaka"""
 
+# المواقع المدعومة (الاسم في الزرار ، الاسم في العنوان ، المواقع)
 SITE_CATEGORIES = {
     "video": ("الفيديو 🎬", "🎬 الفيديو", ["OK.ru", "Streamable", "Twitch", "YouTube"]),
     "social": ("التواصل الاجتماعي 📱", "📱 التواصل الاجتماعي",
@@ -1344,8 +1460,10 @@ SITES_MENU_TEXT = (
     "اختر قسماً:"
 )
 
+
 def welcome_rows():
     return [[btn("🌐 المواقع المدعومة", "sites:menu", "primary")]]
+
 
 def sites_menu_rows():
     return [
@@ -1356,10 +1474,12 @@ def sites_menu_rows():
         [btn("رجوع ◀️", "sites:home", "danger")],
     ]
 
+
 def sites_category_text(key):
     _, title, names = SITE_CATEGORIES[key]
     lines = "\n".join(f"• {html.escape(n)}" for n in names)
     return f"<b>{title}</b>\n{SEP}\n\n{lines}\n\nأرسل الرابط كما هو."
+
 
 @app.on_callback_query(filters.regex(r"^sites:"))
 async def on_sites(client, cq):
@@ -1377,6 +1497,7 @@ async def on_sites(client, cq):
         )
     await cq.answer()
 
+
 @app.on_message(filters.command("start") & filters.private)
 async def start(client, message):
     name = html.escape(message.from_user.first_name or "")
@@ -1385,7 +1506,7 @@ async def start(client, message):
         "chat_id": message.chat.id,
         "text": text,
         "parse_mode": "HTML",
-        "link_preview_options": {"is_disabled": True},
+        "link_preview_options": {"is_disabled": True},   # من غير كارت معاينة للرابط
         "reply_markup": {"inline_keyboard": welcome_rows()},
     }
     try:
@@ -1393,18 +1514,20 @@ async def start(client, message):
     except Exception:
         await message.reply_text(text, reply_markup=plain_markup(welcome_rows()))
 
+
 async def present_choice(status, message, url, info):
+    """بيعرض رسالة المعلومات وزرار التحميل (فيديو / ملف / صورة / مجموعة صور)."""
     size = info.get("size")
     if size and size > MAX_FILE_SIZE:
         await status.edit_text(
-            f"{get_anim(CANCEL_ICONS)} <b>حجم الملف أكبر من 2 جيجا!</b>\n"
+            "❌ <b>حجم الملف أكبر من 2 جيجا!</b>\n"
             "تيليجرام لا يسمح للبوتات برفع ملفات بالحجم ده."
         )
         return
 
     items = info.get("items")
     ext = os.path.splitext(info["title"])[1].lower()
-    is_file = bool(items) or (bool(info.get("direct")) and ext not in VIDEO_EXTS)
+    is_file = bool(items) or (bool(info.get("direct")) and ext not in VIDEO_EXTS)   # ملف عادي (zip / pdf / صورة ...)
     is_image = bool(items) or (is_file and ext in IMAGE_EXTS)
     kind_ar = "الصور" if items else ("الصورة" if is_image else ("الملف" if is_file else "فيديو"))
 
@@ -1453,36 +1576,40 @@ async def present_choice(status, message, url, info):
         )
     kb = [
         [btn(label, f"dl:{job_id}", "primary")],
-        [btn(f"{get_anim(CANCEL_ICONS)} إلغاء", f"cancel:{job_id}", "danger")],
+        [btn("❌ إلغاء", f"cancel:{job_id}", "danger")],
     ]
     await edit_with_buttons(status, text, kb)
+
 
 @app.on_message(filters.text & filters.private & filters.incoming & ~filters.command(["start"]))
 async def on_link(client, message):
     if getattr(message, "outgoing", False) is True:
-        return
+        return  # رسالة البوت نفسه (زي رسالة الترحيب) مش رابط من مستخدم
     urls = re.findall(r"https?://\S+", message.text or "")
     if not urls:
-        return
+        return  # مفيش رابط: نتجاهل الرسالة من غير أي رد
     url = urls[0]
 
+    # روابط المنصات (يوتيوب / تيك توك / ...) وروابط HLS (m3u8) بتعرض قايمة جودات تختار منها
     if is_hls_url(url):
+        # رابط تاني بعد الأول (اختياري) بيتستخدم كـ Referer
         await handle_quality_link(message, url, urls[1] if len(urls) > 1 else None)
         return
     if is_quality_site(url):
         await handle_quality_link(message, url)
         return
 
-    status = await message.reply_text(f"{get_anim(WAIT_ICONS)} <b>جارِ التحقق من الرابط...</b>", quote=True)
+    status = await message.reply_text("⏳ <b>جارِ التحقق من الرابط...</b>", quote=True)
 
     try:
         info = await asyncio.to_thread(fetch_info, url)
     except Exception as e:
         err = html.escape(str(e))[:3000]
-        await status.edit_text(f"{get_anim(CANCEL_ICONS)} <b>تعذّر قراءة الرابط:</b>\n<code>{err}</code>")
+        await status.edit_text(f"❌ <b>تعذّر قراءة الرابط:</b>\n<code>{err}</code>")
         return
 
     await present_choice(status, message, url, info)
+
 
 @app.on_callback_query(filters.regex(r"^(dl|cancel):"))
 async def on_button(client, cq):
@@ -1500,7 +1627,7 @@ async def on_button(client, cq):
         job["cancel"] = True
         if not job["started"]:
             JOBS.pop(job_id, None)
-            await safe_edit(cq.message, f"{get_anim(CANCEL_ICONS)} <b>تم الإلغاء.</b>")
+            await safe_edit(cq.message, "❌ <b>تم الإلغاء.</b>")
         await cq.answer("جارِ الإلغاء...")
         return
 
@@ -1512,6 +1639,7 @@ async def on_button(client, cq):
     await cq.answer()
     asyncio.create_task(run_job(client, cq.message, job_id, job))
 
+
 async def run_job(client, msg, job_id, job):
     if job.get("items"):
         return await run_items_job(client, msg, job_id, job)
@@ -1519,11 +1647,12 @@ async def run_job(client, msg, job_id, job):
     tmp_dir = tempfile.mkdtemp(prefix="dl_")
     title = job["title"]
     kind_ar = job.get("kind_ar", "فيديو")
-    cancel_kb = [[btn(f"{get_anim(CANCEL_ICONS)} إلغاء التحميل", f"cancel:{job_id}", "danger")]]
+    cancel_kb = [[btn("❌ إلغاء التحميل", f"cancel:{job_id}", "danger")]]
 
     try:
         await safe_edit(msg, download_text(title, 0, job["size"], None, kind_ar), cancel_kb)
 
+        # ---------- التحميل ----------
         state = {"last": 0}
 
         def hook(d):
@@ -1553,9 +1682,10 @@ async def run_job(client, msg, job_id, job):
 
         real_size = os.path.getsize(path)
         if real_size > MAX_FILE_SIZE:
-            await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>الملف المنزّل أكبر من 2 جيجا، مش هينفع يترفع.</b>")
+            await safe_edit(msg, "❌ <b>الملف المنزّل أكبر من 2 جيجا، مش هينفع يترفع.</b>")
             return
 
+        # ---------- ملف عادي (مش فيديو): بيتبعت كصورة أو كملف ----------
         if job.get("is_file"):
             fup = {"start": time.time(), "last": 0}
 
@@ -1583,23 +1713,25 @@ async def run_job(client, msg, job_id, job):
                 except Exception:
                     if job["cancel"]:
                         raise
-                    sent = None
+                    sent = None  # الصورة مش مناسبة كصورة: هنبعتها كملف
             if sent is None and not job["cancel"]:
                 sent = await client.send_document(
                     chat_id=msg.chat.id, document=path, caption=caption,
                     file_name=title, progress=file_progress,
                 )
             if sent is None or job["cancel"]:
-                await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>تم إلغاء الرفع.</b>")
+                await safe_edit(msg, "❌ <b>تم إلغاء الرفع.</b>")
             else:
                 await delete_status(msg)
             return
 
+        # ---------- بيانات الفيديو والصورة المصغرة ----------
         duration, width, height = await asyncio.to_thread(probe, path)
         thumb = await asyncio.to_thread(
             make_thumb, path, duration, os.path.join(tmp_dir, "thumb.jpg")
         )
 
+        # ---------- الرفع ----------
         up = {"start": time.time(), "last": 0}
 
         async def upload_progress(current, total):
@@ -1630,21 +1762,22 @@ async def run_job(client, msg, job_id, job):
         )
 
         if sent is None or job["cancel"]:
-            await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>تم إلغاء الرفع.</b>")
+            await safe_edit(msg, "❌ <b>تم إلغاء الرفع.</b>")
         else:
             await delete_status(msg)
 
     except Cancelled:
-        await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>تم إلغاء التحميل.</b>")
+        await safe_edit(msg, "❌ <b>تم إلغاء التحميل.</b>")
     except Exception as e:
         if job["cancel"]:
-            await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>تم الإلغاء.</b>")
+            await safe_edit(msg, "❌ <b>تم الإلغاء.</b>")
         else:
             err = html.escape(str(e))[:3000]
-            await safe_edit(msg, f"{get_anim(CANCEL_ICONS)} <b>حدث خطأ أثناء المعالجة:</b>\n<code>{err}</code>")
+            await safe_edit(msg, f"❌ <b>حدث خطأ أثناء المعالجة:</b>\n<code>{err}</code>")
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         JOBS.pop(job_id, None)
+
 
 if __name__ == "__main__":
     print("Bot is running...")
